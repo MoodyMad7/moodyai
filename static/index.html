@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MoodyAI — Private Local-First Assistant</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <!-- Email Sign In / Sign Up Screen -->
+  <div class="auth-screen hidden" id="authScreen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+            <circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="2"/>
+            <path d="M9 12.2c.6-.9 1.6-1.4 2.5-.8M16.5 11.4c.9-.6 1.9-.1 2.5.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path d="M9.5 17c1.4 2 3 2.8 4.5 2.8s3.1-.8 4.5-2.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div>
+          <h1>MoodyAI</h1>
+          <p class="muted-sm">Sign in with your email to access your private chats &amp; notes.</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-tab="login">Sign in</button>
+        <button type="button" class="auth-tab" data-auth-tab="signup">Create account</button>
+      </div>
+
+      <form id="authForm" class="auth-form">
+        <label class="field hidden" id="authNameField">
+          <span>Display name</span>
+          <input type="text" id="authNameInput" class="input" autocomplete="name" placeholder="Your name">
+        </label>
+        <label class="field">
+          <span>Email address</span>
+          <input type="email" id="authEmailInput" class="input" autocomplete="email" required placeholder="you@example.com">
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" id="authPasswordInput" class="input" autocomplete="current-password" required minlength="6" placeholder="At least 6 characters">
+        </label>
+        <div class="auth-error hidden" id="authError"></div>
+        <button type="submit" class="btn btn-primary" id="authSubmitBtn" style="width:100%;padding:10px;">Sign in</button>
+      </form>
+      <p class="muted-sm auth-hint" id="authHint">Sessions stay signed in for 30 days on each device.</p>
+    </div>
+  </div>
+
+  <div class="app-shell" id="appShell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-row">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+              <circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="2"/>
+              <path d="M9 12.2c.6-.9 1.6-1.4 2.5-.8M16.5 11.4c.9-.6 1.9-.1 2.5.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <path d="M9.5 17c1.4 2 3 2.8 4.5 2.8s3.1-.8 4.5-2.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <div class="brand-text">
+            <span class="brand-name" id="brandName">MoodyAI</span>
+            <span class="brand-sub">local &middot; private</span>
+          </div>
+        </div>
+        <button class="icon-btn mobile-only" id="closeSidebarBtn" title="Close sidebar" aria-label="Close sidebar">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+
+      <button class="new-chat-btn" id="newChatBtn">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 4v12M4 10h12"/></svg>
+        <span>New chat</span>
+      </button>
+
+      <nav class="nav-tabs" aria-label="Workspace views">
+        <button class="nav-tab active" data-view="chat">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 016.5 3h7A2.5 2.5 0 0116 5.5v5a2.5 2.5 0 01-2.5 2.5H9l-3.5 3v-3H6.5A2.5 2.5 0 014 10.5v-5z"/></svg>
+          <span>Chat</span>
+        </button>
+        <button class="nav-tab" data-view="notes">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5h7l3.5 3.5v9.5a1 1 0 01-1 1H5a1 1 0 01-1-1v-12a1 1 0 011-1z"/><path d="M12 3.5V7h3.5M7 10.5h6M7 13.5h4"/></svg>
+          <span>Notes</span>
+          <span class="nav-badge" id="notesCountBadge">0</span>
+        </button>
+        <button class="nav-tab" data-view="studio">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="8.5" r="1.4"/><path d="M4.5 14.5l3.5-3.5 2.8 2.8 2-2 2.7 2.7"/></svg>
+          <span>Studio</span>
+          <span class="nav-badge" id="imagesCountBadge">0</span>
+        </button>
+        <button class="nav-tab" data-view="prompts">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h12M4 10h9M4 15h6"/><circle cx="15" cy="14" r="2.2"/></svg>
+          <span>Prompts</span>
+          <span class="nav-badge" id="promptsCountBadge">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="section-label">Recent chats</div>
+        <input type="search" id="chatSearchInput" class="input sidebar-search" placeholder="Search chats…" aria-label="Search chats">
+        <div class="conversation-list" id="conversationList"></div>
+      </div>
+
+      <div class="account-strip hidden" id="accountStrip">
+        <div class="account-info">
+          <strong id="accountName"></strong>
+          <span class="muted-sm" id="accountEmail"></span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="logoutBtn">Sign out</button>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="footer-btn" id="openSettingsBtn">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 3v1.6M10 15.4V17M3 10h1.6M15.4 10H17M5 5l1.2 1.2M13.8 13.8L15 15M15 5l-1.2 1.2M6.2 13.8L5 15"/></svg>
+          <span>Settings &amp; Privacy</span>
+        </button>
+        <button class="icon-btn" id="paletteQuickBtn" title="Customize UI colors" aria-label="Customize UI colors">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5a7.5 7.5 0 100 15c.9 0 1.4-.7 1.4-1.4 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.6-1.4 1.4-1.4h1.7a3.8 3.8 0 003.8-3.8c0-3.5-3.4-6.3-7.5-6.3z"/><circle cx="6.5" cy="9" r=".9" fill="currentColor"/><circle cx="9.2" cy="6.4" r=".9" fill="currentColor"/><circle cx="13" cy="7.2" r=".9" fill="currentColor"/></svg>
+        </button>
+        <button class="icon-btn" id="themeToggleBtn" title="Switch light/dark theme" aria-label="Switch theme">
+          <svg id="themeIconSun" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg>
+          <svg id="themeIconMoon" class="hidden" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M15.8 12.6A6.5 6.5 0 017.4 4.2a6.6 6.6 0 108.4 8.4z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="openSidebarBtn" title="Open sidebar" aria-label="Open sidebar">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h14M3 10h14M3 14h14"/></svg>
+          </button>
+          <h1 class="topbar-title" id="topbarTitle">MoodyAI</h1>
+        </div>
+
+        <div class="topbar-right">
+          <button class="conv-mode-pill" id="convModeBtn" title="Toggle casual voice + text Conversation Mode">
+            <span class="conv-mode-dot" aria-hidden="true"></span>
+            <span id="convModeBtnLabel">Talk Mode</span>
+          </button>
+          <button class="icon-btn hidden" id="summarizeChatBtn" title="Save a summary file of this chat to notes/" aria-label="Summarize chat to file">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5h7l3.5 3.5v9.5a1 1 0 01-1 1H5a1 1 0 01-1-1v-12a1 1 0 011-1z"/><path d="M7 10h6M7 13h4"/></svg>
+          </button>
+          <button class="icon-btn hidden" id="exportChatBtn" title="Export conversation as Markdown" aria-label="Export conversation">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v9m0 0l-3.5-3.5M10 12l3.5-3.5M4 14.5v1.5a1 1 0 001 1h10a1 1 0 001-1v-1.5"/></svg>
+          </button>
+          <label class="mood-select-wrap" title="Choose MoodyAI's tone and style">
+            <span class="mood-dot" aria-hidden="true"></span>
+            <select id="moodSelect" aria-label="Mood preset"></select>
+          </label>
+          <button class="privacy-pill" id="privacyPill" title="Review Online Mode / Strict Offline privacy settings">
+            <span class="privacy-dot" id="privacyDot"></span>
+            <span id="privacyLabel">Local Only</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- CHAT VIEW -->
+      <section class="view active" id="chatView">
+        <div class="chat-scroll" id="chatScroll">
+          <div class="welcome" id="welcomeScreen">
+            <div class="welcome-mark" aria-hidden="true">
+              <svg viewBox="0 0 28 28" width="32" height="32" fill="none">
+                <circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M9 12.2c.6-.9 1.6-1.4 2.5-.8M16.5 11.4c.9-.6 1.9-.1 2.5.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M9.5 17c1.4 2 3 2.8 4.5 2.8s3.1-.8 4.5-2.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <h2 class="welcome-heading">Hey there — what's on your mind?</h2>
+            <p class="welcome-sub">
+              Sharp reasoning, a warm voice, local notes, Gemini images, and Higgsfield videos.
+              All chats &amp; media live strictly on your computer.
+            </p>
+
+            <div class="setup-banner hidden" id="setupBanner">
+              <div class="setup-banner-text">
+                <strong>Connect a model to start chatting:</strong>
+                Use 100% offline <strong>Ollama</strong>, or add official OpenAI / Anthropic / Gemini / Higgsfield API keys.
+              </div>
+              <button class="btn btn-primary btn-sm" id="bannerSettingsBtn">Open Settings</button>
+            </div>
+
+            <div class="starter-grid">
+              <button class="starter-card" data-prompt="Create a local note titled 'Weekly Goals' with three calm, realistic priorities and a gratitude line.">
+                <span class="starter-title">Create a note</span>
+                <span class="starter-desc">Start a private Weekly Goals note on your PC</span>
+              </button>
+              <button class="starter-card" data-prompt="Explain how public-key encryption works like I'm smart but new to it—keep it warm and clear.">
+                <span class="starter-title">Think something through</span>
+                <span class="starter-desc">Friendly, deep first-principles explanation</span>
+              </button>
+              <button class="starter-card" data-prompt="Generate an image of a cozy rainy evening cafe window with warm amber lamplight and a steaming mug.">
+                <span class="starter-title">Generate an image</span>
+                <span class="starter-desc">Create artwork via the official Gemini API</span>
+              </button>
+              <button class="starter-card" data-prompt="Generate a 5-second cinematic video of gentle rain falling on neon-lit Tokyo streets at night, slow dolly forward.">
+                <span class="starter-title">Generate a video</span>
+                <span class="starter-desc">Create clips via the official Higgsfield API</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="messages" id="messagesList"></div>
+        </div>
+
+        <div class="composer-wrap" id="composerDropZone">
+          <div class="conv-mode-bar hidden" id="convModeBar">
+            <div class="conv-bar-left">
+              <button type="button" class="voice-orb" id="convOrbBtn" title="Click to talk or stop listening" aria-label="Speak to MoodyAI">
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M5 9.8a5 5 0 0010 0M10 14.8v2.7"/></svg>
+              </button>
+              <div class="conv-bar-status">
+                <strong id="convStatusTitle">Conversation Mode</strong>
+                <span id="convStatusSub" class="muted-sm">Casual voice &amp; text chat — tap the mic or type below</span>
+              </div>
+            </div>
+            <div class="conv-bar-actions">
+              <select id="convLangSelect" class="input input-sm" title="Language for speaking & replies" aria-label="Language">
+                <option value="auto">Auto Lang</option>
+                <option value="en-US">English (US)</option>
+                <option value="en-IN">English (India)</option>
+                <option value="hi-IN">Hindi (हिन्दी)</option>
+                <option value="es-ES">Spanish (Español)</option>
+                <option value="fr-FR">French (Français)</option>
+                <option value="de-DE">German (Deutsch)</option>
+                <option value="ar-SA">Arabic (العربية)</option>
+                <option value="ur-PK">Urdu (اردو)</option>
+                <option value="bn-IN">Bengali (বাংলা)</option>
+                <option value="ta-IN">Tamil (தமிழ்)</option>
+                <option value="pt-BR">Portuguese</option>
+                <option value="it-IT">Italian (Italiano)</option>
+                <option value="ru-RU">Russian (Русский)</option>
+                <option value="ja-JP">Japanese (日本語)</option>
+                <option value="ko-KR">Korean (한국어)</option>
+                <option value="zh-CN">Chinese (中文)</option>
+                <option value="tr-TR">Turkish (Türkçe)</option>
+              </select>
+              <select id="convVoiceSelect" class="input input-sm" title="Choose MoodyAI's voice (50 multilingual & native male/female voices)" aria-label="Choose voice"></select>
+              <button type="button" class="btn btn-ghost btn-sm" id="convTestVoiceBtn" title="Preview selected voice">Test</button>
+              <label class="auto-listen-toggle" title="Automatically listen again after MoodyAI finishes speaking">
+                <input type="checkbox" id="convAutoListen" checked>
+                <span>Auto-listen</span>
+              </label>
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="convStopSpeakBtn">Stop voice</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="convSummarizeBtn">Summarize to file</button>
+              <button type="button" class="btn btn-danger btn-sm" id="convExitBtn">Exit</button>
+            </div>
+          </div>
+          <form class="composer" id="chatForm">
+            <div class="attachment-tray hidden" id="attachmentTray"></div>
+            <input type="file" id="fileAttachInput" class="hidden" multiple accept="image/*,.pdf,.txt,.md,.csv,.json,.yaml,.yml,.xml,.html,.css,.js,.ts,.tsx,.jsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.sh,.ps1,.bat,.log">
+            <textarea
+              id="chatInput"
+              rows="1"
+              placeholder="Message MoodyAI… Attach or paste images/files, or press Enter to send"
+              aria-label="Message MoodyAI"
+            ></textarea>
+            <div class="composer-actions">
+              <div class="composer-hints">
+                <button type="button" class="chip-btn" id="attachBtn" title="Attach images, PDFs, or code/text files">
+                  &#128206; Attach
+                </button>
+                <button type="button" class="chip-btn" id="voiceBtn" title="Voice input (browser Speech Recognition)">
+                  &#127908; Voice
+                </button>
+                <button type="button" class="chip-btn" id="chipSearchBtn" title="Search the web in Online Mode">
+                  Web search
+                </button>
+                <button type="button" class="chip-btn" id="chipNoteBtn" title="Ask MoodyAI to save a note">
+                  + Note
+                </button>
+                <button type="button" class="chip-btn" id="chipImageBtn" title="Ask MoodyAI to generate an image">
+                  + Image
+                </button>
+                <button type="button" class="chip-btn" id="chipVideoBtn" title="Ask MoodyAI to generate a video">
+                  + Video
+                </button>
+              </div>
+              <button type="submit" class="send-btn" id="sendBtn" aria-label="Send message">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15.5V4.5M5 9.5l5-5 5 5"/></svg>
+              </button>
+            </div>
+          </form>
+          <p class="composer-foot" id="composerFoot">
+            All chats, uploads &amp; notes stay local &middot; Drag &amp; drop or paste images/PDFs anytime &middot; Zero subscription fees.
+          </p>
+        </div>
+      </section>
+
+      <!-- NOTES VIEW -->
+      <section class="view" id="notesView">
+        <div class="notes-layout">
+          <div class="notes-sidebar">
+            <div class="notes-toolbar">
+              <input type="search" id="notesSearchInput" class="input" placeholder="Search notes… (Ctrl+K)" aria-label="Search notes">
+              <button class="btn btn-primary btn-sm" id="newNoteBtn">+ New</button>
+            </div>
+            <div class="notes-list" id="notesList"></div>
+          </div>
+          <div class="notes-editor" id="notesEditor">
+            <div class="notes-empty" id="notesEmpty">
+              <p>Select a note to read or edit, or create a new local note.</p>
+              <p class="muted-sm">All notes are plain Markdown files saved in your local <code>notes/</code> folder.</p>
+            </div>
+            <div class="notes-form hidden" id="notesForm">
+              <div class="notes-form-header">
+                <input type="text" id="noteTitleInput" class="note-title-input" placeholder="Note title…">
+                <div class="notes-form-actions">
+                  <button class="btn btn-ghost btn-sm" id="askAboutNoteBtn" title="Open in chat">Ask MoodyAI</button>
+                  <button class="btn btn-primary btn-sm" id="saveNoteBtn">Save</button>
+                  <button class="btn btn-danger btn-sm" id="deleteNoteBtn">Delete</button>
+                </div>
+              </div>
+              <textarea id="noteContentInput" class="note-content-input" placeholder="Write your note in Markdown…"></textarea>
+              <div class="notes-form-meta" id="noteMeta"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STUDIO VIEW -->
+      <section class="view" id="studioView">
+        <div class="studio-wrap">
+          <div class="studio-hero">
+            <div class="studio-header-row">
+              <div>
+                <h2>Media Studio</h2>
+                <p class="muted-sm" id="studioSubText">Gemini official API for images &middot; Higgsfield official API for videos. All media saves locally.</p>
+              </div>
+              <div class="studio-mode-switch" role="tablist" aria-label="Studio mode">
+                <button type="button" class="mode-tab active" data-studio-mode="image">Images &middot; Gemini</button>
+                <button type="button" class="mode-tab" data-studio-mode="video">Videos &middot; Higgsfield</button>
+              </div>
+            </div>
+
+            <form id="studioForm" class="studio-form">
+              <textarea id="studioPrompt" rows="2" class="input" placeholder="Describe the image you'd like to create… (subject, mood, lighting, style)"></textarea>
+              <div class="studio-ref-row" id="studioRefRow">
+                <input type="file" id="studioRefInput" class="hidden" accept="image/*">
+                <button type="button" class="btn btn-ghost btn-sm" id="studioRefBtn">+ Reference image (optional)</button>
+                <span class="muted-sm" id="studioRefLabel"></span>
+                <button type="button" class="btn btn-danger btn-sm hidden" id="studioRefClearBtn">Remove</button>
+              </div>
+              <div class="studio-controls">
+                <div class="ratio-pills" role="group" aria-label="Aspect ratio">
+                  <button type="button" class="ratio-pill active" data-ratio="1:1">1:1</button>
+                  <button type="button" class="ratio-pill" data-ratio="16:9">16:9</button>
+                  <button type="button" class="ratio-pill" data-ratio="9:16">9:16</button>
+                  <button type="button" class="ratio-pill" data-ratio="4:3">4:3</button>
+                  <button type="button" class="ratio-pill" data-ratio="3:4">3:4</button>
+                </div>
+                <div class="video-opts hidden" id="videoOpts">
+                  <select id="videoDuration" class="input input-sm" aria-label="Duration">
+                    <option value="5" selected>5s</option>
+                    <option value="10">10s</option>
+                  </select>
+                  <select id="videoResolution" class="input input-sm" aria-label="Resolution">
+                    <option value="720p" selected>720p</option>
+                    <option value="1080p">1080p</option>
+                  </select>
+                </div>
+                <button type="submit" class="btn btn-primary" id="studioGenBtn">Generate image</button>
+              </div>
+            </form>
+          </div>
+          <div class="gallery-grid" id="galleryGrid"></div>
+          <div class="video-grid hidden" id="videoGrid"></div>
+        </div>
+      </section>
+
+      <!-- PROMPTS VIEW -->
+      <section class="view" id="promptsView">
+        <div class="studio-wrap">
+          <div class="studio-hero">
+            <h2>Prompt Library</h2>
+            <p class="muted-sm">Save your favorite reusable templates and launch them in one click—free, local, no subscription.</p>
+            <form id="promptForm" class="studio-form">
+              <div class="two-col">
+                <input type="text" id="promptTitleInput" class="input" placeholder="Template title (e.g., Weekly review)">
+                <input type="text" id="promptCategoryInput" class="input" placeholder="Category (e.g., Writing, Coding, Study)">
+              </div>
+              <textarea id="promptBodyInput" rows="2" class="input" placeholder="Prompt template text…"></textarea>
+              <div class="studio-controls">
+                <span class="muted-sm">Saved strictly in local SQLite.</span>
+                <button type="submit" class="btn btn-primary btn-sm">Save template</button>
+              </div>
+            </form>
+          </div>
+          <div class="prompt-grid" id="promptGrid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings Dialog -->
+  <dialog id="settingsDialog" class="dialog">
+    <form method="dialog" class="dialog-card" id="settingsForm">
+      <div class="dialog-header">
+        <div>
+          <h2>Settings &amp; Privacy</h2>
+          <p class="muted-sm">Official APIs only &middot; Zero telemetry &middot; Keys saved locally in <code>.env</code></p>
+        </div>
+        <button type="button" class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+
+      <div class="dialog-body">
+        <div class="offline-box">
+          <div>
+            <strong>Strict Offline Mode</strong>
+            <p class="muted-sm">Hard-blocks every outbound call to OpenAI, Anthropic, Gemini, Higgsfield, and web search—even if keys are saved.</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="setStrictOffline">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="offline-box online-box">
+          <div>
+            <strong>Online Web Search &amp; Webpage Reader</strong>
+            <p class="muted-sm">Uses free, key-less public JSON APIs (DuckDuckGo Instant Answer &amp; Wikipedia) when Strict Offline Mode is off.</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="setWebSearch">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="legal-note">
+          <strong>Privacy &amp; Legality Note:</strong> MoodyAI never scrapes consumer chat websites or bypasses paid subscriptions.
+          Every feature inside MoodyAI is free with zero subscription fee—pair it with free local Ollama or official free-tier/pay-as-you-go API keys.
+        </div>
+
+        <fieldset class="field-group">
+          <legend>Appearance &amp; Colors</legend>
+          <div class="color-swatches" id="paletteSwatches" role="group" aria-label="Color theme presets">
+            <button type="button" class="swatch-btn" data-palette="ember" style="--sw:#df8252" title="Ember (Warm Terracotta)">Ember</button>
+            <button type="button" class="swatch-btn" data-palette="ocean" style="--sw:#4da6ff" title="Ocean Blue">Ocean</button>
+            <button type="button" class="swatch-btn" data-palette="forest" style="--sw:#48b586" title="Forest Emerald">Forest</button>
+            <button type="button" class="swatch-btn" data-palette="lavender" style="--sw:#a78bfa" title="Lavender Violet">Lavender</button>
+            <button type="button" class="swatch-btn" data-palette="rose" style="--sw:#e8798f" title="Rose Coral">Rose</button>
+            <button type="button" class="swatch-btn" data-palette="gold" style="--sw:#e0b354" title="Amber Gold">Gold</button>
+          </div>
+          <div class="two-col" style="align-items:end;">
+            <label class="field">
+              <span>Custom accent color</span>
+              <div class="input-with-btn" style="align-items:center;">
+                <input type="color" id="customAccentInput" class="color-picker" value="#df8252" aria-label="Pick custom accent color">
+                <span class="muted-sm" id="customAccentHex">#df8252</span>
+              </div>
+            </label>
+            <label class="field">
+              <span>Surface tone</span>
+              <select id="surfaceToneSelect" class="input">
+                <option value="warm">Warm (cozy espresso / parchment)</option>
+                <option value="neutral">Neutral (clean slate / white)</option>
+                <option value="midnight">Midnight (deep indigo / crisp blue)</option>
+                <option value="sage">Botanical (soft forest / mint mist)</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>Pastel background themes</span>
+            <div class="color-swatches" id="pastelBgSwatches" role="group" aria-label="Pastel background presets">
+              <button type="button" class="swatch-btn bg-swatch" data-bg="#fce7f3" style="--sw:#f4b6d4" title="Blush Pink">Blush Pink</button>
+              <button type="button" class="swatch-btn bg-swatch" data-bg="#e6f7ee" style="--sw:#a8e1c5" title="Mint Cream">Mint Cream</button>
+              <button type="button" class="swatch-btn bg-swatch" data-bg="#e8f3ff" style="--sw:#a9d2fb" title="Sky Mist">Sky Mist</button>
+              <button type="button" class="swatch-btn bg-swatch" data-bg="#f1ebff" style="--sw:#cbb8fa" title="Lavender Haze">Lavender Haze</button>
+              <button type="button" class="swatch-btn bg-swatch" data-bg="#ffefe6" style="--sw:#fbc6a9" title="Peach Milk">Peach Milk</button>
+              <button type="button" class="swatch-btn bg-swatch" data-bg="#fdf6df" style="--sw:#f5dc93" title="Buttercream">Buttercream</button>
+            </div>
+          </label>
+          <div class="two-col" style="align-items:end;">
+            <label class="field">
+              <span>Custom background color</span>
+              <div class="input-with-btn" style="align-items:center;">
+                <input type="color" id="customBgInput" class="color-picker" value="#141311" aria-label="Pick custom background color">
+                <span class="muted-sm" id="customBgHex">Default</span>
+              </div>
+            </label>
+            <div class="field">
+              <span>&nbsp;</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="resetBgBtn">Reset background</button>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="field-group">
+          <legend>Language, Voice &amp; Speech (50 Free Multilingual &amp; Native Voices)</legend>
+          <div class="two-col" style="align-items:end;">
+            <label class="field">
+              <span>Language (chat &amp; mic)</span>
+              <select id="setSpeechLang" class="input">
+                <option value="auto">Auto-detect (match whatever I speak/type)</option>
+                <option value="en-US">English (US)</option>
+                <option value="en-GB">English (UK)</option>
+                <option value="en-IN">English (India)</option>
+                <option value="hi-IN">Hindi (हिन्दी)</option>
+                <option value="es-ES">Spanish — Spain (Español)</option>
+                <option value="es-MX">Spanish — Mexico (Español)</option>
+                <option value="fr-FR">French (Français)</option>
+                <option value="de-DE">German (Deutsch)</option>
+                <option value="ar-SA">Arabic (العربية)</option>
+                <option value="ur-PK">Urdu (اردو)</option>
+                <option value="bn-IN">Bengali (বাংলা)</option>
+                <option value="ta-IN">Tamil (தமிழ்)</option>
+                <option value="pt-BR">Portuguese (Português)</option>
+                <option value="it-IT">Italian (Italiano)</option>
+                <option value="ru-RU">Russian (Русский)</option>
+                <option value="ja-JP">Japanese (日本語)</option>
+                <option value="ko-KR">Korean (한국어)</option>
+                <option value="zh-CN">Chinese — Mandarin (中文)</option>
+                <option value="tr-TR">Turkish (Türkçe)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Voice (auto-switches natively!)</span>
+              <select id="setVoiceId" class="input"></select>
+            </label>
+          </div>
+          <div class="two-col" style="align-items:end;">
+            <label class="field">
+              <span>Speed: <strong id="voiceRateLabel">1.0×</strong></span>
+              <input type="range" id="setVoiceRate" min="0.7" max="1.4" step="0.05" value="1.0">
+            </label>
+            <div class="field">
+              <span>&nbsp;</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="setTestVoiceBtn">Test selected voice</button>
+            </div>
+          </div>
+          <label class="field">
+            <span>Pitch: <strong id="voicePitchLabel">0 Hz</strong></span>
+            <input type="range" id="setVoicePitch" min="-20" max="20" step="2" value="0">
+          </label>
+          <div class="muted-sm">Speaks 16+ languages natively via free <code>edge-tts</code> neural voices—even when you switch languages mid-chat!</div>
+        </fieldset>
+
+        <fieldset class="field-group">
+          <legend>Chat Provider</legend>
+          <div class="two-col">
+            <label class="field">
+              <span>Active backend</span>
+              <select id="setProvider" class="input">
+                <option value="auto">Auto (Best configured API → Local Ollama)</option>
+                <option value="openrouter">OpenRouter (Free router &amp; 100s of models!)</option>
+                <option value="gemini">Google Gemini API (has free tier!)</option>
+                <option value="groq">Groq API (Ultra-fast free tier!)</option>
+                <option value="ollama">Local Ollama (100% offline &amp; free)</option>
+                <option value="openai">OpenAI Official API</option>
+                <option value="anthropic">Anthropic Official API</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Assistant name</span>
+              <input type="text" id="setAssistantName" class="input" maxlength="40" placeholder="MoodyAI">
+            </label>
+          </div>
+          <label class="field">
+            <span>Custom instructions (optional)</span>
+            <textarea id="setCustomInstructions" class="input" rows="2" placeholder="e.g., Always explain code step-by-step and keep replies concise."></textarea>
+          </label>
+          <label class="field">
+            <span>Creativity / Temperature: <strong id="tempValueLabel">0.7</strong></span>
+            <input type="range" id="setTemperature" min="0" max="1.5" step="0.1" value="0.7">
+          </label>
+        </fieldset>
+
+        <fieldset class="field-group">
+          <legend>Local Ollama (100% Private)</legend>
+          <div class="two-col">
+            <label class="field">
+              <span>Ollama URL</span>
+              <input type="text" id="setOllamaUrl" class="input" placeholder="http://127.0.0.1:11434">
+            </label>
+            <label class="field">
+              <span>Model name</span>
+              <div class="input-with-btn">
+                <input type="text" id="setOllamaModel" class="input" list="ollamaModelsList" placeholder="qwen2.5:3b">
+                <datalist id="ollamaModelsList"></datalist>
+                <button type="button" class="btn btn-ghost btn-sm" id="detectOllamaBtn">Detect</button>
+              </div>
+            </label>
+          </div>
+          <div class="muted-sm" id="ollamaStatusText">Click Detect to check running local models.</div>
+        </fieldset>
+
+        <fieldset class="field-group">
+          <legend>Official Cloud API Keys (Stored Locally in <code>.env</code>)</legend>
+          <div class="key-row">
+            <label class="field">
+              <span>OpenRouter API Key (Free router!) <span class="key-badge" id="openrouterKeyBadge"></span></span>
+              <input type="password" id="setOpenrouterKey" class="input" autocomplete="off" placeholder="openrouter.ai/keys (sk-or-…)">
+            </label>
+            <label class="field">
+              <span>OpenRouter Model</span>
+              <input type="text" id="setOpenrouterModel" class="input" placeholder="openrouter/free">
+            </label>
+          </div>
+          <div class="key-row">
+            <label class="field">
+              <span>Groq API Key (Ultra-fast free tier!) <span class="key-badge" id="groqKeyBadge"></span></span>
+              <input type="password" id="setGroqKey" class="input" autocomplete="off" placeholder="console.groq.com/keys (gsk_…)">
+            </label>
+            <label class="field">
+              <span>Groq Model</span>
+              <input type="text" id="setGroqModel" class="input" placeholder="llama-3.3-70b-versatile">
+            </label>
+          </div>
+          <div class="key-row">
+            <label class="field">
+              <span>OpenAI API Key <span class="key-badge" id="openaiKeyBadge"></span></span>
+              <input type="password" id="setOpenaiKey" class="input" autocomplete="off" placeholder="Paste new key to save or update (sk-…)">
+            </label>
+            <label class="field">
+              <span>OpenAI Model</span>
+              <input type="text" id="setOpenaiModel" class="input" placeholder="gpt-6.2-sol">
+            </label>
+          </div>
+          <div class="key-row">
+            <label class="field">
+              <span>Anthropic API Key <span class="key-badge" id="anthropicKeyBadge"></span></span>
+              <input type="password" id="setAnthropicKey" class="input" autocomplete="off" placeholder="Paste new key to save or update (sk-ant-…)">
+            </label>
+            <label class="field">
+              <span>Anthropic Model</span>
+              <input type="text" id="setAnthropicModel" class="input" placeholder="claude-sonnet-5-6">
+            </label>
+          </div>
+          <div class="key-row">
+            <label class="field">
+              <span>Gemini API Key (Chat + Images) <span class="key-badge" id="geminiKeyBadge"></span></span>
+              <input type="password" id="setGeminiKey" class="input" autocomplete="off" placeholder="Paste Google AI Studio key">
+            </label>
+            <label class="field">
+              <span>Gemini Chat Model</span>
+              <input type="text" id="setGeminiChatModel" class="input" placeholder="gemini-3-flash-preview">
+            </label>
+          </div>
+          <div class="key-row">
+            <label class="field">
+              <span>Gemini Image Model</span>
+              <input type="text" id="setGeminiImageModel" class="input" placeholder="gemini-3.1-flash-image">
+            </label>
+            <label class="field">
+              <span>&nbsp;</span>
+              <span class="muted-sm">Free tier available at Google AI Studio</span>
+            </label>
+          </div>
+          <div class="key-row">
+            <label class="field">
+              <span>Higgsfield API Key (Video Generation) <span class="key-badge" id="higgsfieldKeyBadge"></span></span>
+              <input type="password" id="setHiggsfieldKey" class="input" autocomplete="off" placeholder="key or key_id:key_secret">
+            </label>
+            <label class="field">
+              <span>Higgsfield Video Model Route</span>
+              <input type="text" id="setHiggsfieldVideoModel" class="input" placeholder="bytedance/seedance-2.0/text-to-video">
+            </label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="dialog-footer">
+        <span class="muted-sm" id="settingsStorageInfo"></span>
+        <div class="dialog-footer-actions">
+          <button type="button" class="btn btn-ghost" id="cancelSettingsBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="saveSettingsBtn">Save settings</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Image Lightbox Dialog -->
+  <dialog id="lightboxDialog" class="dialog lightbox-dialog">
+    <div class="lightbox-card">
+      <img id="lightboxImg" src="" alt="Generated image preview">
+      <div class="lightbox-meta">
+        <p id="lightboxPrompt"></p>
+        <div class="lightbox-actions">
+          <a id="lightboxDownload" class="btn btn-primary btn-sm" download>Download</a>
+          <button type="button" class="btn btn-ghost btn-sm" id="closeLightboxBtn">Close</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
