@@ -51,13 +51,23 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def public_user(user: dict[str, Any]) -> dict[str, Any]:
+    email = str(user.get("email") or "")
+    is_guest = bool(user.get("is_guest")) or email.endswith("@guest.local")
     return {
         "id": user["id"],
-        "email": user["email"],
-        "display_name": user["display_name"],
-        "is_admin": bool(user.get("is_admin")),
+        "email": email,
+        "display_name": "Guest" if is_guest else user["display_name"],
+        "is_admin": bool(user.get("is_admin")) and not is_guest,
+        "is_guest": is_guest,
         "created_at": user["created_at"],
     }
+
+
+def create_guest_user() -> dict[str, Any]:
+    tag = secrets.token_hex(6)
+    email = f"guest_{tag}@guest.local"
+    pw_hash = f"guest${secrets.token_hex(16)}"
+    return storage.create_user(email=email, display_name="Guest", password_hash=pw_hash, is_guest=True)
 
 
 def _is_https_request(request: Request) -> bool:

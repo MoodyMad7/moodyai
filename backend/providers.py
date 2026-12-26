@@ -16,7 +16,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -124,26 +124,67 @@ def _image_attachments(msg: dict[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
+async def _generate_image_pollinations(
+    prompt: str,
+    aspect_ratio: str = "1:1",
+    conversation_id: str | None = None,
+) -> dict[str, Any]:
+    """Free, key-less fallback image generator via Pollinations.ai."""
+    ratio_dims = {
+        "1:1": (1024, 1024),
+        "16:9": (1280, 720),
+        "9:16": (720, 1280),
+        "4:3": (1024, 768),
+        "3:4": (768, 1024),
+    }
+    w, h = ratio_dims.get(aspect_ratio, (1024, 1024))
+    seed = uuid.uuid4().int % 2_000_000_000
+    url = (
+        f"https://image.pollinations.ai/prompt/{quote(prompt.strip())}"
+        f"?width={w}&height={h}&nologo=true&seed={seed}"
+    )
+    async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+        resp = await client.get(url)
+    if resp.status_code >= 400 or not (resp.headers.get("content-type") or "").startswith("image/"):
+        raise ProviderError(f"Free image fallback error (HTTP {resp.status_code}). Please try again in a moment.")
+
+    mime_type = (resp.headers.get("content-type") or "image/jpeg").split(";")[0].strip()
+    ext = _safe_image_ext(mime_type)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    filename = f"{stamp}-{_slug_short(prompt)}-{uuid.uuid4().hex[:6]}{ext}"
+    out_path = (GENERATED_DIR / filename).resolve()
+    if not out_path.is_relative_to(GENERATED_DIR.resolve()):
+        raise ProviderError("Invalid output path for generated image.")
+    out_path.write_bytes(resp.content)
+
+    return storage.record_generated_image(
+        filename=filename,
+        prompt=prompt.strip(),
+        aspect_ratio=aspect_ratio if aspect_ratio in ratio_dims else "1:1",
+        model="pollinations-free",
+        conversation_id=conversation_id,
+    )
+
+
 async def generate_image_gemini(
     prompt: str,
     aspect_ratio: str = "1:1",
     conversation_id: str | None = None,
     reference_filename: str | None = None,
 ) -> dict[str, Any]:
-    """Generate (or edit with a reference image) using Google's official Gemini API."""
+    """Generate (or edit with a reference image) using Gemini API, falling back free to Pollinations."""
     settings = load_settings()
     if settings.get("strict_offline"):
         raise ProviderError(
-            "Strict Offline Mode is turned on, so MoodyAI blocked the outbound call to "
-            "Google's Gemini API. Turn off Strict Offline Mode in Settings to generate images."
+            "Strict Offline Mode is turned on, so MoodyAI blocked image generation. "
+            "Turn off Strict Offline Mode in Settings to generate images."
         )
 
     api_key = get_api_key("GEMINI_API_KEY")
     if not api_key:
-        raise ProviderError(
-            "No Gemini API key is configured yet. Open Settings → Image Generation and add "
-            "your official Google AI Studio API key to generate images with MoodyAI."
-        )
+        if reference_filename:
+            raise ProviderError("Reference-image editing requires a Gemini API key with billing enabled.")
+        return await _generate_image_pollinations(prompt, aspect_ratio, conversation_id)
 
     model = (settings.get("gemini_image_model") or "gemini-3.1-flash-image").strip()
     if not re.match(r"^[a-zA-Z0-9._-]+$", model):
@@ -207,12 +248,14 @@ async def generate_image_gemini(
                     json=payload,
                 )
         if resp.status_code >= 400:
+            # Automatically fall back to free, keyless Pollinations image generation on 429/404!
+            if resp.status_code in (429, 404, 503) and not reference_filename:
+                return await _generate_image_pollinations(prompt, ratio, conversation_id)
             err_msg = _extract_api_error(resp)
             if resp.status_code == 429:
                 raise ProviderError(
-                    "Google AI Studio's free tier does not include image generation quota "
-                    f"for `{model}` (HTTP 429). Enable pay-as-you-go billing (no subscription) "
-                    "in Google AI Studio to unlock Gemini image generation."
+                    "Google AI Studio's free tier does not include reference-image editing quota "
+                    f"for `{model}` (HTTP 429). Try generating without a reference image to use the free fallback."
                 )
             raise ProviderError(f"Gemini API error ({resp.status_code}): {err_msg}")
 
@@ -266,6 +309,51 @@ def _safe_higgsfield_model_path(model_path: str) -> str:
     return cleaned
 
 
+async def _submit_video_fal(
+    prompt: str,
+    aspect_ratio: str = "16:9",
+    duration: int = 5,
+    resolution: str = "720p",
+    conversation_id: str | None = None,
+) -> dict[str, Any]:
+    """Submit an async text-to-video job via Fal.ai official queue API (free credits on signup, no card)."""
+    settings = load_settings()
+    api_key = get_api_key("FAL_KEY")
+    model_path = _safe_higgsfield_model_path(
+        settings.get("fal_video_model") or "fal-ai/wan/v2.2-a14b/text-to-video"
+    )
+    allowed_ratios = {"16:9", "9:16", "1:1", "4:3", "3:4"}
+    ratio = aspect_ratio if aspect_ratio in allowed_ratios else "16:9"
+    dur = max(2, min(15, int(duration or 5)))
+    res = resolution if resolution in ("480p", "720p", "1080p") else "720p"
+
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        resp = await client.post(
+            f"https://queue.fal.run/{model_path}",
+            headers={"Authorization": f"Key {api_key}", "Content-Type": "application/json"},
+            json={"prompt": prompt.strip(), "aspect_ratio": ratio, "resolution": res},
+        )
+    if resp.status_code >= 400:
+        raise ProviderError(f"Fal.ai API error ({resp.status_code}): {_extract_api_error(resp)}")
+
+    data = resp.json()
+    request_id = data.get("request_id")
+    status_url = data.get("status_url") or data.get("response_url")
+    cancel_url = data.get("cancel_url")
+    return storage.create_video_job(
+        request_id=str(request_id) if request_id else None,
+        status_url=str(status_url) if status_url else None,
+        cancel_url=str(cancel_url) if cancel_url else None,
+        prompt=prompt.strip(),
+        aspect_ratio=ratio,
+        duration=dur,
+        resolution=res,
+        model=f"fal:{model_path}",
+        status=str(data.get("status") or "queued").lower(),
+        conversation_id=conversation_id,
+    )
+
+
 async def submit_video_higgsfield(
     prompt: str,
     aspect_ratio: str = "16:9",
@@ -273,19 +361,22 @@ async def submit_video_higgsfield(
     resolution: str = "720p",
     conversation_id: str | None = None,
 ) -> dict[str, Any]:
-    """Submit an async text-to-video job to Higgsfield's official API."""
+    """Submit an async text-to-video job (Higgsfield primary, Fal.ai free-credit fallback)."""
     settings = load_settings()
     if settings.get("strict_offline"):
         raise ProviderError(
-            "Strict Offline Mode is turned on, so MoodyAI blocked the outbound call to "
-            "Higgsfield's API. Turn off Strict Offline Mode in Settings to generate videos."
+            "Strict Offline Mode is turned on, so MoodyAI blocked the outbound video request. "
+            "Turn off Strict Offline Mode in Settings to generate videos."
         )
 
     api_key = get_api_key("HIGGSFIELD_API_KEY")
     if not api_key:
+        if get_api_key("FAL_KEY"):
+            return await _submit_video_fal(prompt, aspect_ratio, duration, resolution, conversation_id)
         raise ProviderError(
-            "No Higgsfield API key is configured yet. Open Settings → Official Cloud API Keys "
-            "and add your Higgsfield key (or key_id:key_secret) to generate videos."
+            "No video API key is set yet. Full MP4 motion video needs a free-credit Fal.ai key "
+            "(no credit card: https://fal.ai/dashboard/keys) OR a Higgsfield API key in Settings. "
+            "A free preview frame can be generated right away with `generate_image`!"
         )
 
     model_path = _safe_higgsfield_model_path(
@@ -379,29 +470,38 @@ async def poll_video_higgsfield(video_id: str) -> dict[str, Any]:
     if settings.get("strict_offline"):
         return job
 
-    api_key = get_api_key("HIGGSFIELD_API_KEY")
+    is_fal = str(job.get("model") or "").startswith("fal:")
+    api_key = get_api_key("FAL_KEY") if is_fal else get_api_key("HIGGSFIELD_API_KEY")
     if not api_key:
-        raise ProviderError("No Higgsfield API key configured to check video status.")
+        raise ProviderError("No video API key configured to check video status.")
 
     status_url = job.get("status_url")
-    if not status_url and job.get("request_id"):
+    if not status_url and job.get("request_id") and not is_fal:
         status_url = f"https://api.higgsfield.ai/requests/{job['request_id']}/status"
     if not status_url:
         raise ProviderError("Video job is missing a status URL.")
 
     parsed_status = urlparse(status_url)
     host = (parsed_status.hostname or "").lower()
-    if parsed_status.scheme != "https" or not (host == "higgsfield.ai" or host.endswith(".higgsfield.ai")):
+    allowed_host = (
+        host == "fal.run" or host.endswith(".fal.run")
+        if is_fal
+        else host == "higgsfield.ai" or host.endswith(".higgsfield.ai")
+    )
+    if parsed_status.scheme != "https" or not allowed_host:
         raise ProviderError("Refused unexpected status URL host.")
 
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.get(status_url, headers={"Authorization": f"Key {api_key}"})
-
-    if resp.status_code >= 400:
-        raise ProviderError(f"Higgsfield status error ({resp.status_code}): {_extract_api_error(resp)}")
-
-    data = resp.json()
-    remote_status = str(data.get("status") or job["status"]).lower()
+        if resp.status_code >= 400:
+            raise ProviderError(f"Video status error ({resp.status_code}): {_extract_api_error(resp)}")
+        data = resp.json()
+        remote_status = str(data.get("status") or job["status"]).lower()
+        # Fal.ai returns COMPLETED status and places output under response_url
+        if is_fal and remote_status == "completed" and data.get("response_url"):
+            resp_out = await client.get(str(data["response_url"]), headers={"Authorization": f"Key {api_key}"})
+            if resp_out.status_code == 200:
+                data = {**data, **resp_out.json()}
     err_msg = data.get("error")
     if isinstance(err_msg, dict):
         err_msg = err_msg.get("message") or str(err_msg)
@@ -517,9 +617,10 @@ async def execute_tool(
                 conversation_id=conversation_id,
             )
             generated_images.append(record)
+            used_engine = "Free Pollinations" if record.get("model") == "pollinations-free" else "Gemini API"
             tool_events.append({
                 "tool": name,
-                "label": "Generated image via Gemini API",
+                "label": f"Generated image via {used_engine}",
                 "image_url": record["url"],
                 "status": "ok",
             })
@@ -1234,11 +1335,20 @@ async def run_chat(
     conversation_id: str | None = None,
     conversation_mode: bool = False,
     user_id: str | None = None,
+    action_mode: str | None = None,
 ) -> dict[str, Any]:
     """Dispatch a conversation turn to the active official API or local Ollama backend."""
     settings = load_settings()
     provider = resolve_chat_provider(settings)
     system_prompt = build_system_prompt(settings, conversation_mode=conversation_mode)
+    mode_directives = {
+        "search": "ACTIVE MODE: WEB SEARCH — The user enabled Web Search mode. Call `web_search` to look up accurate, up-to-date information for their message and cite sources clearly.",
+        "note": "ACTIVE MODE: NOTE — The user enabled Note mode. Use `create_note` (or `update_note` if they ask to edit an existing note) to save their prompt as a clean local Markdown note.",
+        "image": "ACTIVE MODE: IMAGE GENERATION — The user enabled Image mode. Call `generate_image` with a rich, detailed prompt based on what they asked for.",
+        "video": "ACTIVE MODE: VIDEO GENERATION — The user enabled Video mode. Call `generate_video` with a cinematic prompt based on what they asked for.",
+    }
+    if action_mode in mode_directives:
+        system_prompt += "\n\n" + mode_directives[action_mode]
 
     if provider == "openai":
         if settings.get("strict_offline"):
@@ -1296,6 +1406,54 @@ def build_local_fallback_summary(conv: dict[str, Any], messages: list[dict[str, 
         ]
         lines.extend(["", "## Referenced Files", *[f"- `{n}`" for n in names]])
     return "\n".join(lines)
+
+
+async def punctuate_transcript(text: str, lang: str | None = None) -> str:
+    """Fast AI punctuation & capitalization polish for voice transcripts (never alters meaning)."""
+    raw = (text or "").strip()
+    if not raw or len(raw) < 3:
+        return raw
+
+    settings = load_settings()
+    if settings.get("strict_offline"):
+        return raw
+
+    api_key = get_api_key("GEMINI_API_KEY")
+    if not api_key:
+        return raw
+
+    lang_hint = f" (spoken language hint: {lang})" if lang and lang != "auto" else ""
+    prompt = (
+        "Add accurate capitalization, punctuation (periods, commas, question marks, exclamation marks, "
+        "apostrophes, Devanagari purna viram '।', Spanish '¿...?' etc.), and proper-noun casing to this "
+        f"raw speech transcript{lang_hint}. Do NOT answer it, do NOT translate it, do NOT change any words "
+        "or meaning—return ONLY the cleaned transcript text.\n\n"
+        f"{raw}"
+    )
+
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.0},
+    }
+
+    async with httpx.AsyncClient(timeout=3.6) as client:
+        for model in ("gemini-3-flash-preview", "gemini-3.5-flash-lite"):
+            try:
+                resp = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                    json=payload,
+                )
+                if resp.status_code != 200:
+                    continue
+                parts = ((resp.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+                cleaned = " ".join(str(p.get("text", "")) for p in parts).strip()
+                # Guard against weird runaway outputs
+                if cleaned and len(cleaned) <= max(len(raw) * 1.8, len(raw) + 40):
+                    return cleaned
+            except Exception:
+                continue
+    return raw
 
 
 async def summarize_conversation_to_note(

@@ -155,24 +155,29 @@ def _seed_prompts_for(conn: sqlite3.Connection, user_id: str | None) -> None:
         )
 
 
-def count_users() -> int:
+def count_users(include_guests: bool = False) -> int:
     with _conn() as conn:
-        return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+        if include_guests:
+            return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+        return int(conn.execute("SELECT COUNT(*) FROM users WHERE email NOT LIKE '%@guest.local'").fetchone()[0])
 
 
-def create_user(email: str, display_name: str, password_hash: str) -> dict[str, Any]:
+def create_user(email: str, display_name: str, password_hash: str, is_guest: bool = False) -> dict[str, Any]:
     uid = uuid.uuid4().hex
     now = _now_iso()
     clean_name = display_name.strip()[:60] or email.split("@")[0]
     with _conn() as conn:
-        existing_count = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
-        is_admin = 1 if existing_count == 0 else 0
+        # Reserve admin/owner strictly for the first real (non-guest) email account
+        real_users_count = int(
+            conn.execute("SELECT COUNT(*) FROM users WHERE email NOT LIKE '%@guest.local'").fetchone()[0]
+        )
+        is_admin = 1 if (not is_guest and real_users_count == 0) else 0
         conn.execute(
             "INSERT INTO users (id, email, display_name, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             (uid, email, clean_name, password_hash, is_admin, now),
         )
         if is_admin:
-            # First account inherits any legacy conversations/media/templates created before accounts existed
+            # First real email account inherits any legacy rows created before accounts existed
             for tbl in ("conversations", "generated_images", "generated_videos", "prompt_templates"):
                 conn.execute(f"UPDATE {tbl} SET user_id = ? WHERE user_id IS NULL", (uid,))
         has_prompts = int(conn.execute("SELECT COUNT(*) FROM prompt_templates WHERE user_id = ?", (uid,)).fetchone()[0])
@@ -184,6 +189,7 @@ def create_user(email: str, display_name: str, password_hash: str) -> dict[str, 
         "display_name": clean_name,
         "password_hash": password_hash,
         "is_admin": bool(is_admin),
+        "is_guest": bool(is_guest),
         "created_at": now,
     }
 

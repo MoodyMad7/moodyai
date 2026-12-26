@@ -25,6 +25,7 @@ const state = {
   currentAudio: null,
   user: null,
   authMode: "login",
+  actionMode: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -32,6 +33,7 @@ const $ = (id) => document.getElementById(id);
 const els = {
   authScreen: $("authScreen"),
   appShell: $("appShell"),
+  guestContinueBtn: $("guestContinueBtn"),
   authForm: $("authForm"),
   authNameField: $("authNameField"),
   authNameInput: $("authNameInput"),
@@ -175,6 +177,9 @@ const els = {
   setHiggsfieldKey: $("setHiggsfieldKey"),
   setHiggsfieldVideoModel: $("setHiggsfieldVideoModel"),
   higgsfieldKeyBadge: $("higgsfieldKeyBadge"),
+  setFalKey: $("setFalKey"),
+  setFalVideoModel: $("setFalVideoModel"),
+  falKeyBadge: $("falKeyBadge"),
   settingsStorageInfo: $("settingsStorageInfo"),
   lightboxDialog: $("lightboxDialog"),
   lightboxImg: $("lightboxImg"),
@@ -484,6 +489,7 @@ function renderSettingsUI() {
   els.moodSelect.innerHTML = (s.mood_presets || [])
     .map((m) => `<option value="${esc(m.id)}" ${m.id === s.mood ? "selected" : ""}>${esc(m.label)}</option>`)
     .join("");
+  if (!state.sending) setLiveFace(moodPresetExpression(s.mood));
 
   // Privacy pill
   const activeProvider = s.active_provider;
@@ -535,7 +541,7 @@ function openSettingsModal() {
   els.setCustomInstructions.value = s.custom_instructions || "";
   els.setTemperature.value = s.temperature ?? 0.7;
   els.tempValueLabel.textContent = String(s.temperature ?? 0.7);
-  els.setVoiceId.value = s.voice_id || "en-US-AvaMultilingualNeural";
+  els.setVoiceId.value = s.voice_id || "en-US-JennyNeural";
   els.setSpeechLang.value = s.speech_lang || "auto";
   els.convLangSelect.value = s.speech_lang || "auto";
   els.setVoiceRate.value = s.voice_rate ?? 1.0;
@@ -551,18 +557,21 @@ function openSettingsModal() {
   els.setGeminiChatModel.value = s.gemini_chat_model || "gemini-3-flash-preview";
   els.setGeminiImageModel.value = s.gemini_image_model || "gemini-3.1-flash-image";
   els.setHiggsfieldVideoModel.value = s.higgsfield_video_model || "bytedance/seedance-2.0/text-to-video";
+  els.setFalVideoModel.value = s.fal_video_model || "fal-ai/wan/v2.2-a14b/text-to-video";
   els.setOpenaiKey.value = "";
   els.setOpenrouterKey.value = "";
   els.setGroqKey.value = "";
   els.setAnthropicKey.value = "";
   els.setGeminiKey.value = "";
   els.setHiggsfieldKey.value = "";
+  els.setFalKey.value = "";
   els.openaiKeyBadge.textContent = s.has_openai_key ? `Saved (${s.openai_key_preview})` : "Not set";
   els.openrouterKeyBadge.textContent = s.has_openrouter_key ? `Saved (${s.openrouter_key_preview})` : "Not set";
   els.groqKeyBadge.textContent = s.has_groq_key ? `Saved (${s.groq_key_preview})` : "Not set";
   els.anthropicKeyBadge.textContent = s.has_anthropic_key ? `Saved (${s.anthropic_key_preview})` : "Not set";
   els.geminiKeyBadge.textContent = s.has_gemini_key ? `Saved (${s.gemini_key_preview})` : "Not set";
   els.higgsfieldKeyBadge.textContent = s.has_higgsfield_key ? `Saved (${s.higgsfield_key_preview})` : "Not set";
+  els.falKeyBadge.textContent = s.has_fal_key ? `Saved (${s.fal_key_preview})` : "Not set";
   els.settingsStorageInfo.textContent = `Notes folder: ${s.notes_dir}`;
   els.settingsDialog.showModal();
 }
@@ -616,14 +625,84 @@ function startNewChat() {
   els.chatInput.focus();
 }
 
-function assistantAvatarSvg() {
-  return `<div class="msg-avatar" aria-hidden="true">
-    <svg viewBox="0 0 28 28" width="18" height="18" fill="none">
-      <circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="2"/>
-      <path d="M9 12.2c.6-.9 1.6-1.4 2.5-.8M16.5 11.4c.9-.6 1.9-.1 2.5.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-      <path d="M9.5 17c1.4 2 3 2.8 4.5 2.8s3.1-.8 4.5-2.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-    </svg>
-  </div>`;
+const MOOD_FACE_PATHS = {
+  smile:
+    `<circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="2"/>` +
+    `<path d="M9 12.2c.6-.9 1.6-1.4 2.5-.8M16.5 11.4c.9-.6 1.9-.1 2.5.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>` +
+    `<path d="M9.5 17c1.4 2 3 2.8 4.5 2.8s3.1-.8 4.5-2.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  thinking:
+    `<circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="2"/>` +
+    `<path d="M8.5 9.8l3.5-.6M16 9.8l3.5 1.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>` +
+    `<circle cx="10.8" cy="12.6" r="1.2" fill="currentColor"/><circle cx="17.8" cy="12.6" r="1.2" fill="currentColor"/>` +
+    `<path d="M10.2 18.2c2.2-.8 5.2-.4 7.4-.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  sorrow:
+    `<circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="2"/>` +
+    `<path d="M8.4 10.6l3.2-1.2M19.6 10.6l-3.2-1.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>` +
+    `<circle cx="10.5" cy="13.2" r="1.15" fill="currentColor"/><circle cx="17.5" cy="13.2" r="1.15" fill="currentColor"/>` +
+    `<path d="M9.6 19.2c1.3-1.8 2.9-2.6 4.4-2.6s3.1.8 4.4 2.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  angry:
+    `<circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="2"/>` +
+    `<path d="M8.3 9.4l3.8 1.9M19.7 9.4l-3.8 1.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>` +
+    `<circle cx="10.4" cy="13.4" r="1.2" fill="currentColor"/><circle cx="17.6" cy="13.4" r="1.2" fill="currentColor"/>` +
+    `<path d="M9.8 19.2c1.3-1.5 2.7-2.1 4.2-2.1s2.9.6 4.2 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  excited:
+    `<circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="2"/>` +
+    `<path d="M8.8 12.2c.6-1.4 2.1-1.4 2.7 0M16.5 12.2c.6-1.4 2.1-1.4 2.7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>` +
+    `<path d="M9 16.3c1.2 3.1 3 4.2 5 4.2s3.8-1.1 5-4.2z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="currentColor" fill-opacity="0.18"/>`,
+  calm:
+    `<circle cx="14" cy="14" r="11" stroke="currentColor" stroke-width="2"/>` +
+    `<path d="M8.8 12.4c.7.9 2 .9 2.7 0M16.5 12.4c.7.9 2 .9 2.7 0" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>` +
+    `<path d="M11 17.6c1 .8 2 1.2 3 1.2s2-.4 3-1.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>`,
+};
+
+function getMoodFaceSvg(expression = "smile", size = 18) {
+  const paths = MOOD_FACE_PATHS[expression] || MOOD_FACE_PATHS.smile;
+  return `<svg viewBox="0 0 28 28" width="${size}" height="${size}" fill="none">${paths}</svg>`;
+}
+
+function moodPresetExpression(moodId) {
+  if (moodId === "thinker") return "thinking";
+  if (moodId === "creative") return "excited";
+  if (moodId === "calm") return "calm";
+  return "smile";
+}
+
+function detectExpression(text, fallback = "smile") {
+  const t = String(text || "").toLowerCase();
+  if (!t) return fallback;
+  const angryRe = /\b(debate|argue|arguing|argument|angry|mad|furious|disagree|fight|unfair|wrong|terrible|worst|hate|roast|counterargument|critique|rebuttal|contradict|nonsense|outrage|battle|vs\.?|versus)\b|गुस्सा|बहस|झगड़ा|गलत/;
+  const sorrowRe = /\b(sad|sorrow|sorry|grief|grieve|heartbreak|heartbroken|lonely|alone|depressed|depression|cry|crying|loss|died|death|hurt|painful|miss them|hopeless|devastated|tragic|deeply|meaning of life|existential|struggling|stressed|overwhelmed|anxious|burnout|regret|afraid)\b|उदास|दुख|दर्द|अकेला|रोना|तनाव/;
+  const excitedRe = /\b(congrats|congratulations|awesome|amazing|brilliant|fantastic|yay|woohoo|hooray|haha|lol|lmao|hilarious|love it|celebrate|celebration|victory|won|jackpot|excited|thrilled|incredible|proud of you)\b|वाह|खुश|बधाई|मस्त|शानदार/;
+  const calmRe = /\b(calm|breathe|meditate|meditation|mindful|peaceful|relax|serenity|gentle|quiet|grateful|gratitude|sleep|rest)\b|शांत|ध्यान|सुकून/;
+
+  if (angryRe.test(t)) return "angry";
+  if (sorrowRe.test(t)) return "sorrow";
+  if (excitedRe.test(t)) return "excited";
+  if (calmRe.test(t)) return "calm";
+  return fallback;
+}
+
+function setLiveFace(expression) {
+  const expr = MOOD_FACE_PATHS[expression] ? expression : "smile";
+  const allCls = ["face-thinking", "face-sorrow", "face-angry", "face-excited", "face-calm"];
+  const brandMark = document.querySelector(".brand-mark");
+  const welcomeMark = document.querySelector(".welcome-mark");
+  if (brandMark) {
+    brandMark.classList.remove(...allCls);
+    if (expr !== "smile") brandMark.classList.add(`face-${expr}`);
+    brandMark.innerHTML = getMoodFaceSvg(expr, 22);
+    brandMark.title = `MoodyAI feels: ${expr}`;
+  }
+  if (welcomeMark) {
+    welcomeMark.classList.remove(...allCls);
+    if (expr !== "smile") welcomeMark.classList.add(`face-${expr}`);
+    welcomeMark.innerHTML = getMoodFaceSvg(expr, 32);
+  }
+}
+
+function assistantAvatarSvg(expression = "smile") {
+  const cls = expression && expression !== "smile" ? ` face-${expression}` : "";
+  return `<div class="msg-avatar${cls}" title="${esc(expression)}" aria-hidden="true">${getMoodFaceSvg(expression, 18)}</div>`;
 }
 
 function renderMessages() {
@@ -685,8 +764,12 @@ function renderMessages() {
         ${metaLabel ? `<span class="msg-meta" style="margin:0 0 0 auto;">${esc(metaLabel)}</span>` : ""}
       </div>`;
 
+      const prevUser = idx > 0 && state.messages[idx - 1]?.role === "user" ? state.messages[idx - 1].content : "";
+      const presetExpr = moodPresetExpression(state.settings?.mood);
+      const msgExpr = detectExpression(`${prevUser}\n${m.content}`, presetExpr);
+
       return `<div class="msg assistant">
-        ${assistantAvatarSvg()}
+        ${assistantAvatarSvg(msgExpr)}
         <div class="msg-body">
           ${chips ? `<div class="tool-chips">${chips}</div>` : ""}
           <div class="msg-prose">${renderMarkdown(m.content)}</div>
@@ -757,10 +840,13 @@ async function sendMessage(text) {
   const typingEl = document.createElement("div");
   typingEl.className = "msg assistant";
   typingEl.id = "typingIndicator";
-  typingEl.innerHTML = `${assistantAvatarSvg()}<div class="msg-body"><div class="typing-dots"><span></span><span></span><span></span></div></div>`;
+  typingEl.innerHTML = `${assistantAvatarSvg("thinking")}<div class="msg-body"><div class="typing-dots"><span></span><span></span><span></span></div></div>`;
   els.messagesList.appendChild(typingEl);
   els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+  setLiveFace("thinking");
 
+  const modeToSend = state.actionMode;
+  setActionMode(null);
   try {
     const res = await api("/api/chat", {
       method: "POST",
@@ -770,6 +856,7 @@ async function sendMessage(text) {
         mood: els.moodSelect.value,
         attachments: atts,
         conversation_mode: state.conversationMode,
+        action_mode: modeToSend,
       }),
     });
     state.activeConversationId = res.conversation.id;
@@ -781,10 +868,13 @@ async function sendMessage(text) {
     renderMessages();
     await loadConversations(els.chatSearchInput.value);
     await refreshCounts(res.assistant_message.tool_events || []);
+    const replyExpr = detectExpression(`${trimmed}\n${res.assistant_message.content}`, moodPresetExpression(state.settings?.mood));
+    setLiveFace(replyExpr);
     if (state.conversationMode && res.assistant_message.provider !== "system") {
       speakReplyInConvMode(res.assistant_message.content);
     }
   } catch (err) {
+    setLiveFace("sorrow");
     toast(err.message, "error");
     state.messages.pop();
     state.pendingAttachments = atts;
@@ -829,7 +919,7 @@ function setConvStatus(title, sub, mode = "idle") {
 
 /* Voices (18 free neural male & female voices via edge-tts + offline browser fallback) */
 function populateVoiceSelects() {
-  const current = state.settings?.voice_id || "en-US-AvaMultilingualNeural";
+  const current = state.settings?.voice_id || "en-US-JennyNeural";
   const multi = state.voices.filter((v) => v.id.includes("Multilingual"));
   const en = state.voices.filter((v) => v.lang?.startsWith("en-") && !v.id.includes("Multilingual"));
   const other = state.voices.filter((v) => !v.lang?.startsWith("en-"));
@@ -862,7 +952,15 @@ async function loadVoices() {
   populateVoiceSelects();
 }
 
+let speechRunId = 0;
+let activeTtsControllers = [];
+
 function stopSpeaking() {
+  speechRunId += 1;
+  for (const ctrl of activeTtsControllers) {
+    try { ctrl.abort(); } catch {}
+  }
+  activeTtsControllers = [];
   if (state.currentAudio) {
     try {
       state.currentAudio.pause();
@@ -893,21 +991,129 @@ function _afterSpeechDone(autoListenAfter) {
   }
 }
 
-function _speakBrowserFallback(cleanText, autoListenAfter) {
+function _splitTextForSpeech(cleanText) {
+  // Break text into short natural sentences so playback starts ASAP (first chunk <= ~115 chars)
+  const rawSentences = cleanText
+    .replace(/\n+/g, ". ")
+    .split(/(?<=[.!?।。！？؟])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!rawSentences.length) return [cleanText];
+
+  const chunks = [];
+  for (const sentence of rawSentences) {
+    const maxLen = chunks.length === 0 ? 115 : 220;
+    if (sentence.length <= maxLen) {
+      if (chunks.length > 0 && (chunks[chunks.length - 1].length + 1 + sentence.length) <= maxLen) {
+        chunks[chunks.length - 1] += " " + sentence;
+      } else {
+        chunks.push(sentence);
+      }
+    } else {
+      // Split very long sentence on commas/semicolons
+      const subParts = sentence.split(/(?<=[,;:،؛])\s+/);
+      let buf = "";
+      for (const p of subParts) {
+        if (!buf) {
+          buf = p;
+        } else if (buf.length + 1 + p.length <= maxLen) {
+          buf += " " + p;
+        } else {
+          chunks.push(buf);
+          buf = p;
+        }
+      }
+      if (buf) chunks.push(buf);
+    }
+  }
+  return chunks.length ? chunks : [cleanText];
+}
+
+function _pickBrowserFallbackVoice(cleanText, chosenLang) {
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  if (!voices.length) return null;
+  let target = chosenLang && chosenLang !== "auto" ? chosenLang.split("-")[0].toLowerCase() : null;
+  if (/[\u0900-\u097F]/.test(cleanText)) target = "hi";
+  else if (/[\u0980-\u09FF]/.test(cleanText)) target = "bn";
+  else if (/[\u0B80-\u0BFF]/.test(cleanText)) target = "ta";
+  else if (/[\u3040-\u30FF]/.test(cleanText)) target = "ja";
+  else if (/[\uAC00-\uD7AF]/.test(cleanText)) target = "ko";
+  else if (/[\u4E00-\u9FFF]/.test(cleanText)) target = "zh";
+  else if (/[\u0400-\u04FF]/.test(cleanText)) target = "ru";
+  else if (/[\u0600-\u06FF]/.test(cleanText)) target = /[ٹڈڑںےھپچژگ]/.test(cleanText) ? "ur" : "ar";
+  if (target) {
+    const match = voices.find((v) => v.lang.toLowerCase().startsWith(target));
+    if (match) return match;
+  }
+  return voices.find((v) => v.lang.toLowerCase().startsWith("en")) || voices[0];
+}
+
+function _speakBrowserFallback(cleanText, autoListenAfter, chosenLang = "auto") {
   if (!("speechSynthesis" in window)) {
     _afterSpeechDone(false);
     return;
   }
   window.speechSynthesis.cancel();
+  if (state.conversationMode) {
+    setConvStatus("Speaking…", "Using instant browser voice — tap Stop to interrupt", "speaking");
+  }
   const utter = new SpeechSynthesisUtterance(cleanText);
+  const v = _pickBrowserFallbackVoice(cleanText, chosenLang);
+  if (v) {
+    utter.voice = v;
+    utter.lang = v.lang;
+  }
   utter.rate = Number(state.settings?.voice_rate ?? 1.0);
   utter.onend = () => _afterSpeechDone(autoListenAfter);
   utter.onerror = () => _afterSpeechDone(false);
   window.speechSynthesis.speak(utter);
 }
 
+async function _fetchTtsBlob(chunkText, { voiceId, rate, pitch, lang, timeoutMs = 4500 }) {
+  const ctrl = new AbortController();
+  activeTtsControllers.push(ctrl);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        text: chunkText,
+        voice_id: voiceId,
+        rate,
+        pitch,
+        lang,
+      }),
+    });
+    if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+    return await res.blob();
+  } finally {
+    clearTimeout(timer);
+    activeTtsControllers = activeTtsControllers.filter((c) => c !== ctrl);
+  }
+}
+
+function _playBlob(blob, runId) {
+  return new Promise((resolve, reject) => {
+    if (runId !== speechRunId) return resolve(false);
+    const blobUrl = URL.createObjectURL(blob);
+    const audio = new Audio(blobUrl);
+    audio.dataset.blobUrl = blobUrl;
+    state.currentAudio = audio;
+    const cleanup = () => {
+      try { URL.revokeObjectURL(blobUrl); } catch {}
+      if (state.currentAudio === audio) state.currentAudio = null;
+    };
+    audio.onended = () => { cleanup(); resolve(true); };
+    audio.onerror = () => { cleanup(); reject(new Error("Audio playback failed")); };
+    audio.play().catch((err) => { cleanup(); reject(err); });
+  });
+}
+
 async function speakText(rawText, { voiceId = null, autoListenAfter = false, rate = null, pitch = null } = {}) {
   stopSpeaking();
+  const myRun = speechRunId;
   const clean = String(rawText || "")
     .replace(/```[\s\S]*?```/g, " (code block shown on screen) ")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
@@ -915,50 +1121,111 @@ async function speakText(rawText, { voiceId = null, autoListenAfter = false, rat
     .trim();
   if (!clean) return;
 
-  const chosenVoice = voiceId || state.settings?.voice_id || "en-US-AvaMultilingualNeural";
+  const chosenVoice = voiceId || state.settings?.voice_id || "en-US-JennyNeural";
   const chosenRate = rate ?? Number(state.settings?.voice_rate ?? 1.0);
   const chosenPitch = pitch ?? Number(state.settings?.voice_pitch ?? 0);
   const chosenLang = state.settings?.speech_lang || "auto";
+  const chunks = _splitTextForSpeech(clean);
 
   state.speaking = true;
   if (state.conversationMode) {
-    setConvStatus("Speaking…", "Tap Stop voice or start typing to jump in", "speaking");
+    setConvStatus("Preparing voice…", "Starting playback right away", "speaking");
   }
 
+  // Prefetch chunk 0 immediately with a tight 4.5s timeout so it NEVER hangs 30s!
+  const fetchOpts = { voiceId: chosenVoice, rate: chosenRate, pitch: chosenPitch, lang: chosenLang, timeoutMs: 4500 };
+  let nextPromise = _fetchTtsBlob(chunks[0], fetchOpts);
+
   try {
-    const res = await fetch("/api/tts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text: clean,
-        voice_id: chosenVoice,
-        rate: chosenRate,
-        pitch: chosenPitch,
-        lang: chosenLang,
-      }),
-    });
-    if (!res.ok) throw new Error("Neural TTS unavailable");
-    const blob = await res.blob();
-    const blobUrl = URL.createObjectURL(blob);
-    const audio = new Audio(blobUrl);
-    audio.dataset.blobUrl = blobUrl;
-    state.currentAudio = audio;
-    audio.onended = () => {
-      URL.revokeObjectURL(blobUrl);
-      _afterSpeechDone(autoListenAfter);
-    };
-    audio.onerror = () => {
-      URL.revokeObjectURL(blobUrl);
-      _speakBrowserFallback(clean, autoListenAfter);
-    };
-    await audio.play();
+    for (let i = 0; i < chunks.length; i++) {
+      if (myRun !== speechRunId) return;
+      const blob = await nextPromise;
+      if (myRun !== speechRunId) return;
+
+      // Start prefetching chunk i+1 in parallel WHILE chunk i plays!
+      if (i + 1 < chunks.length) {
+        nextPromise = _fetchTtsBlob(chunks[i + 1], { ...fetchOpts, timeoutMs: 8000 });
+      }
+      if (state.conversationMode && i === 0) {
+        setConvStatus("Speaking…", "Tap Stop voice or start typing to jump in", "speaking");
+      }
+      await _playBlob(blob, myRun);
+    }
+    if (myRun === speechRunId) _afterSpeechDone(autoListenAfter);
   } catch {
-    _speakBrowserFallback(clean, autoListenAfter);
+    if (myRun !== speechRunId) return;
+    // Instant fallback to built-in browser voice if edge-tts times out or errors
+    _speakBrowserFallback(clean, autoListenAfter, chosenLang);
   }
 }
 
 function speakReplyInConvMode(rawText) {
   speakText(rawText, { autoListenAfter: true });
+}
+
+function formatTranscript(rawText) {
+  let s = String(rawText || "").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+
+  // Convert common spoken punctuation commands
+  s = s
+    .replace(/\s+\b(question mark)\b/gi, "?")
+    .replace(/\s+\b(exclamation mark|exclamation point)\b/gi, "!")
+    .replace(/\s+\b(full stop|period)\b/gi, ".")
+    .replace(/\s+\b(comma)\b/gi, ",")
+    .replace(/\s+\b(new line|newline)\b/gi, "\n")
+    .replace(/\s+([,.;:!?।])/g, "$1");
+
+  // Capitalize standalone English "i" and contractions
+  s = s.replace(/(^|[\s("'])i(?=(['’][a-z]+)?([\s,.;:!?)"']|$))/g, "$1I");
+
+  // Capitalize first letter of string and after sentence-ending punctuation
+  s = s.replace(/(^|[.!?।\n]\s*)([a-z\u00C0-\u024F])/g, (_, prefix, ch) => prefix + ch.toUpperCase());
+
+  // Add smart trailing punctuation if missing
+  if (!/[.!?।。！？؟…]$/.test(s)) {
+    const isDevanagari = /[\u0900-\u097F]/.test(s);
+    const isQuestion =
+      /^(what|what's|whats|why|how|when|where|who|who's|which|whose|whom|can|could|would|should|is|are|am|was|were|do|does|did|will|won't|have|has|had|may|might|shall)\b/i.test(s) ||
+      /\b(right|isn't it|don't you|can you|could you|would you|will you|do you|are you)\s*$/i.test(s) ||
+      /^(क्या|कब|कहाँ|कहां|कैसे|क्यों|कौन|किस|कितना|कितने|कितनी)\b/.test(s) ||
+      /(क्या|है न|है ना|हैं ना)\s*$/.test(s) ||
+      /^(qué|que|cómo|como|dónde|donde|cuándo|cuando|por qué|quién|quien|cuál)\b/i.test(s) ||
+      /^(comment|pourquoi|quand|où|ou|qui|quel|quelle|est-ce que)\b/i.test(s);
+    if (isQuestion) {
+      s += "?";
+    } else if (isDevanagari) {
+      s += "।";
+    } else {
+      s += ".";
+    }
+  }
+  return s;
+}
+
+async function polishVoiceTranscript(rawText) {
+  const local = formatTranscript(rawText);
+  if (!local) return "";
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const res = await fetch("/api/voice/punctuate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        text: rawText,
+        lang: state.settings?.speech_lang || "auto",
+      }),
+    });
+    clearTimeout(timer);
+    if (!res.ok) return local;
+    const data = await res.json();
+    const polished = String(data?.text || "").trim();
+    return polished ? formatTranscript(polished) : local;
+  } catch {
+    return local;
+  }
 }
 
 function startConvListening() {
@@ -978,12 +1245,13 @@ function startConvListening() {
   rec.interimResults = false;
   state.recognition = rec;
   state.recording = true;
-  setConvStatus("Listening…", "Speak naturally — I'll reply as soon as you pause", "listening");
-  rec.onresult = (ev) => {
-    const transcript = (ev.results?.[0]?.[0]?.transcript || "").trim();
-    if (transcript) {
-      sendMessage(transcript);
-    }
+  setConvStatus("Listening…", "Speak naturally — I'll add punctuation & reply when you pause", "listening");
+  rec.onresult = async (ev) => {
+    const raw = (ev.results?.[0]?.[0]?.transcript || "").trim();
+    if (!raw) return;
+    setConvStatus("Formatting…", "Adding punctuation & capitalization", "idle");
+    const polished = await polishVoiceTranscript(raw);
+    if (polished) sendMessage(polished);
   };
   rec.onend = () => {
     state.recording = false;
@@ -1313,6 +1581,35 @@ function openLightbox(url, prompt) {
 }
 
 /* Wire Events */
+const ACTION_MODE_META = {
+  search: { btn: "chipSearchBtn", placeholder: "Web search mode ON — type what you want to search for…" },
+  note: { btn: "chipNoteBtn", placeholder: "Note mode ON — type the note you want me to save or update…" },
+  image: { btn: "chipImageBtn", placeholder: "Image mode ON — describe the image you'd like me to generate…" },
+  video: { btn: "chipVideoBtn", placeholder: "Video mode ON — describe the video clip you'd like me to generate…" },
+};
+const DEFAULT_CHAT_PLACEHOLDER = "Message MoodyAI… Attach or paste images/files, or press Enter to send";
+
+function setActionMode(mode) {
+  state.actionMode = mode && ACTION_MODE_META[mode] ? mode : null;
+  for (const [key, meta] of Object.entries(ACTION_MODE_META)) {
+    const el = els[meta.btn];
+    if (el) el.classList.toggle("active", state.actionMode === key);
+  }
+  els.chatInput.placeholder = state.actionMode
+    ? ACTION_MODE_META[state.actionMode].placeholder
+    : DEFAULT_CHAT_PLACEHOLDER;
+}
+
+function toggleActionMode(mode) {
+  const next = state.actionMode === mode ? null : mode;
+  setActionMode(next);
+  els.chatInput.focus();
+  if (next) {
+    const names = { search: "Web search", note: "Note", image: "Image", video: "Video" };
+    toast(`${names[next]} mode enabled — enter your prompt`);
+  }
+}
+
 function bindEvents() {
   els.openSidebarBtn.addEventListener("click", () => els.sidebar.classList.add("open"));
   els.closeSidebarBtn.addEventListener("click", () => els.sidebar.classList.remove("open"));
@@ -1451,7 +1748,7 @@ function bindEvents() {
       assistant_name: els.setAssistantName.value.trim() || "MoodyAI",
       custom_instructions: els.setCustomInstructions.value,
       temperature: parseFloat(els.setTemperature.value),
-      voice_id: els.setVoiceId.value || "en-US-AvaMultilingualNeural",
+      voice_id: els.setVoiceId.value || "en-US-JennyNeural",
       speech_lang: els.setSpeechLang.value || "auto",
       voice_rate: parseFloat(els.setVoiceRate.value),
       voice_pitch: parseInt(els.setVoicePitch.value, 10),
@@ -1464,6 +1761,7 @@ function bindEvents() {
       gemini_chat_model: els.setGeminiChatModel.value.trim(),
       gemini_image_model: els.setGeminiImageModel.value.trim(),
       higgsfield_video_model: els.setHiggsfieldVideoModel.value.trim(),
+      fal_video_model: els.setFalVideoModel.value.trim(),
     };
     if (els.setOpenaiKey.value.trim()) payload.openai_api_key = els.setOpenaiKey.value.trim();
     if (els.setOpenrouterKey.value.trim()) payload.openrouter_api_key = els.setOpenrouterKey.value.trim();
@@ -1471,6 +1769,7 @@ function bindEvents() {
     if (els.setAnthropicKey.value.trim()) payload.anthropic_api_key = els.setAnthropicKey.value.trim();
     if (els.setGeminiKey.value.trim()) payload.gemini_api_key = els.setGeminiKey.value.trim();
     if (els.setHiggsfieldKey.value.trim()) payload.higgsfield_api_key = els.setHiggsfieldKey.value.trim();
+    if (els.setFalKey.value.trim()) payload.fal_key = els.setFalKey.value.trim();
 
     try {
       state.settings = await api("/api/settings", {
@@ -1491,7 +1790,8 @@ function bindEvents() {
         method: "POST",
         body: JSON.stringify({ mood: els.moodSelect.value }),
       });
-      toast(`Mood switched to ${els.moodSelect.selectedOptions[0].textContent}`);
+      setLiveFace(moodPresetExpression(els.moodSelect.value));
+      toast(`Switched to ${els.moodSelect.selectedOptions[0].textContent}`);
     } catch (err) {
       toast(err.message, "error");
     }
@@ -1622,10 +1922,17 @@ function bindEvents() {
     state.recording = true;
     els.voiceBtn.classList.add("recording");
     els.voiceBtn.textContent = "Listening…";
-    rec.onresult = (ev) => {
-      const transcript = ev.results?.[0]?.[0]?.transcript || "";
-      if (transcript) {
-        els.chatInput.value = (els.chatInput.value + " " + transcript).trim();
+    rec.onresult = async (ev) => {
+      const raw = (ev.results?.[0]?.[0]?.transcript || "").trim();
+      if (!raw) return;
+      // Show instant formatted text right away, then upgrade silently with AI punctuation polish
+      const base = els.chatInput.value.trim();
+      const instant = formatTranscript(raw);
+      els.chatInput.value = (base ? base + " " : "") + instant;
+      autoResizeChatInput();
+      const polished = await polishVoiceTranscript(raw);
+      if (polished && polished !== instant) {
+        els.chatInput.value = (base ? base + " " : "") + polished;
         autoResizeChatInput();
       }
     };
@@ -1643,26 +1950,10 @@ function bindEvents() {
     rec.start();
   });
 
-  els.chipSearchBtn.addEventListener("click", () => {
-    els.chatInput.value = "Use web_search to look up ";
-    els.chatInput.focus();
-    autoResizeChatInput();
-  });
-  els.chipNoteBtn.addEventListener("click", () => {
-    els.chatInput.value = "Create a local note titled '' with: ";
-    els.chatInput.focus();
-    autoResizeChatInput();
-  });
-  els.chipImageBtn.addEventListener("click", () => {
-    els.chatInput.value = "Generate an image of ";
-    els.chatInput.focus();
-    autoResizeChatInput();
-  });
-  els.chipVideoBtn.addEventListener("click", () => {
-    els.chatInput.value = "Generate a 5-second video of ";
-    els.chatInput.focus();
-    autoResizeChatInput();
-  });
+  els.chipSearchBtn.addEventListener("click", () => toggleActionMode("search"));
+  els.chipNoteBtn.addEventListener("click", () => toggleActionMode("note"));
+  els.chipImageBtn.addEventListener("click", () => toggleActionMode("image"));
+  els.chipVideoBtn.addEventListener("click", () => toggleActionMode("video"));
 
   // Messages delegation (tool chips, copy code, lightbox)
   els.messagesList.addEventListener("click", async (e) => {
@@ -1940,8 +2231,15 @@ function renderAccountStrip() {
     return;
   }
   els.accountStrip.classList.remove("hidden");
-  els.accountName.textContent = state.user.display_name || state.user.email;
-  els.accountEmail.textContent = state.user.email;
+  if (state.user.is_guest) {
+    els.accountName.textContent = "Guest Mode";
+    els.accountEmail.textContent = "Email optional · private on this device";
+    els.logoutBtn.textContent = "Sign in";
+  } else {
+    els.accountName.textContent = state.user.display_name || state.user.email;
+    els.accountEmail.textContent = state.user.email;
+    els.logoutBtn.textContent = "Sign out";
+  }
 }
 
 async function bootAuthenticatedWorkspace() {
@@ -1951,6 +2249,24 @@ async function bootAuthenticatedWorkspace() {
 }
 
 function bindAuthEvents() {
+  els.guestContinueBtn.addEventListener("click", async () => {
+    els.authError.classList.add("hidden");
+    els.guestContinueBtn.disabled = true;
+    els.guestContinueBtn.textContent = "Starting guest session…";
+    try {
+      const data = await api("/api/auth/guest", { method: "POST" });
+      state.user = data.user;
+      await bootAuthenticatedWorkspace();
+      toast("Welcome! Continuing as Guest.", "ok");
+    } catch (err) {
+      els.authError.textContent = err.message;
+      els.authError.classList.remove("hidden");
+    } finally {
+      els.guestContinueBtn.disabled = false;
+      els.guestContinueBtn.textContent = "Continue as Guest";
+    }
+  });
+
   document.querySelectorAll(".auth-tab").forEach((btn) => {
     btn.addEventListener("click", () => setAuthMode(btn.dataset.authTab));
   });
@@ -2012,8 +2328,8 @@ async function init() {
     } else {
       setAuthMode(me.has_users ? "login" : "signup");
       els.authHint.textContent = me.has_users
-        ? "Sign in with your email — stays signed in for 30 days."
-        : "Create the first account to claim your existing chats & become the owner.";
+        ? "Email is optional—tap Continue as Guest above anytime."
+        : "Tap Continue as Guest to start instantly, or create an optional owner account.";
       showAuthScreen(true);
     }
   } catch (err) {

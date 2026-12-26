@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -64,6 +64,7 @@ class SettingsUpdate(BaseModel):
     openrouter_model: str | None = Field(default=None, max_length=120)
     groq_model: str | None = Field(default=None, max_length=100)
     higgsfield_video_model: str | None = Field(default=None, max_length=140)
+    fal_video_model: str | None = Field(default=None, max_length=140)
     ollama_base_url: str | None = Field(default=None, max_length=200)
     ollama_model: str | None = Field(default=None, max_length=80)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
@@ -77,6 +78,7 @@ class SettingsUpdate(BaseModel):
     openrouter_api_key: str | None = None
     groq_api_key: str | None = None
     higgsfield_api_key: str | None = None
+    fal_key: str | None = None
 
 
 class ConversationCreate(BaseModel):
@@ -96,6 +98,7 @@ class ChatRequest(BaseModel):
     mood: str | None = None
     attachments: list[dict[str, Any]] | None = None
     conversation_mode: bool = False
+    action_mode: str | None = None
 
 
 class PromptCreate(BaseModel):
@@ -109,6 +112,11 @@ class TTSRequest(BaseModel):
     voice_id: str | None = None
     rate: float = Field(default=1.0, ge=0.65, le=1.5)
     pitch: int = Field(default=0, ge=-25, le=25)
+    lang: str | None = None
+
+
+class PunctuateRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
     lang: str | None = None
 
 
@@ -186,6 +194,17 @@ async def auth_login(body: AuthLogin, request: Request, response: Response) -> d
     return {"user": auth.public_user(user)}
 
 
+@app.post("/api/auth/guest")
+async def auth_guest(request: Request, response: Response) -> dict[str, Any]:
+    existing = auth.get_current_user(request)
+    if existing:
+        return {"user": existing}
+    user = auth.create_guest_user()
+    token = auth.create_session(user["id"])
+    auth.set_session_cookie(response, request, token)
+    return {"user": auth.public_user(user)}
+
+
 @app.post("/api/auth/logout")
 async def auth_logout(request: Request, response: Response) -> dict[str, Any]:
     token = request.cookies.get(auth.SESSION_COOKIE)
@@ -202,7 +221,7 @@ async def get_settings(request: Request) -> dict[str, Any]:
     pub["active_provider"] = resolve_chat_provider(load_settings())
     pub["can_manage_keys"] = bool(user.get("is_admin"))
     if not user.get("is_admin"):
-        for k in ("openai_key_preview", "anthropic_key_preview", "gemini_key_preview", "openrouter_key_preview", "groq_key_preview", "higgsfield_key_preview"):
+        for k in ("openai_key_preview", "anthropic_key_preview", "gemini_key_preview", "openrouter_key_preview", "groq_key_preview", "higgsfield_key_preview", "fal_key_preview"):
             pub[k] = ""
     return pub
 
@@ -212,7 +231,7 @@ async def update_settings(body: SettingsUpdate, request: Request) -> dict[str, A
     user = _require_user(request)
     updates = body.model_dump(exclude_none=True)
     key_updates: dict[str, str | None] = {}
-    for k in ("openai_api_key", "anthropic_api_key", "gemini_api_key", "openrouter_api_key", "groq_api_key", "higgsfield_api_key"):
+    for k in ("openai_api_key", "anthropic_api_key", "gemini_api_key", "openrouter_api_key", "groq_api_key", "higgsfield_api_key", "fal_key"):
         if k in updates:
             key_updates[k] = updates.pop(k)
 
@@ -429,7 +448,11 @@ async def chat(body: ChatRequest, request: Request) -> dict[str, Any]:
 
     try:
         reply = await providers.run_chat(
-            history, conversation_id=conv["id"], conversation_mode=body.conversation_mode, user_id=user["id"]
+            history,
+            conversation_id=conv["id"],
+            conversation_mode=body.conversation_mode,
+            user_id=user["id"],
+            action_mode=body.action_mode,
         )
         assistant_msg = storage.add_message(
             conv["id"],
@@ -577,22 +600,33 @@ async def get_voices() -> dict[str, Any]:
 async def text_to_speech(body: TTSRequest, request: Request) -> Response:
     _require_user(request)
     try:
-        audio_bytes, actual_voice = await tts.synthesize_mp3(
+        stream, actual_voice = await tts.open_mp3_stream(
             text=body.text,
             voice_id=body.voice_id,
             rate=body.rate,
             pitch=body.pitch,
             lang=body.lang,
         )
-        return Response(
-            content=audio_bytes,
+        return StreamingResponse(
+            stream,
             media_type="audio/mpeg",
-            headers={"X-MoodyAI-Voice": actual_voice},
+            headers={
+                "X-MoodyAI-Voice": actual_voice,
+                "Cache-Control": "no-store",
+                "X-Accel-Buffering": "no",
+            },
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"TTS error: {exc}") from exc
+
+
+@app.post("/api/voice/punctuate")
+async def punctuate_voice(body: PunctuateRequest, request: Request) -> dict[str, Any]:
+    _require_user(request)
+    cleaned = await providers.punctuate_transcript(body.text, lang=body.lang)
+    return {"text": cleaned}
 
 
 @app.post("/api/prompts")

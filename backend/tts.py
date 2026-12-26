@@ -7,9 +7,10 @@ automatic native-voice switching based on Unicode script & common language marke
 
 from __future__ import annotations
 
+import asyncio
 import io
 import re
-from typing import Any
+from typing import Any, AsyncIterator
 
 from .config import load_settings
 
@@ -187,14 +188,15 @@ def _format_pitch(pitch_pct: int) -> str:
     return f"{clamped:+d}Hz"
 
 
-async def synthesize_mp3(
+FIRST_CHUNK_TIMEOUT_S = 6.0
+
+
+def resolve_voice(
     text: str,
     voice_id: str | None = None,
-    rate: float = 1.0,
-    pitch: int = 0,
     lang: str | None = None,
-) -> tuple[bytes, str]:
-    """Synthesize spoken MP3 audio using edge-tts; returns (mp3_bytes, actual_voice_id)."""
+) -> tuple[str, str]:
+    """Validate text and resolve (clean_text, actual_voice_id)."""
     settings = load_settings()
     if settings.get("strict_offline"):
         raise RuntimeError("Strict Offline Mode blocks neural TTS. Browser offline voice will be used.")
@@ -205,12 +207,29 @@ async def synthesize_mp3(
     if len(clean_text) > 4000:
         clean_text = clean_text[:4000]
 
-    preferred = (voice_id or settings.get("voice_id") or "en-US-AvaMultilingualNeural").strip()
+    preferred = (voice_id or settings.get("voice_id") or "en-US-JennyNeural").strip()
     if preferred not in VOICE_BY_ID:
-        preferred = "en-US-AvaMultilingualNeural"
+        preferred = "en-US-JennyNeural"
 
     lang_hint = lang if lang and lang != "auto" else settings.get("speech_lang")
     actual_voice = pick_voice_for_text(clean_text, preferred, lang_hint if lang_hint != "auto" else None)
+    return clean_text, actual_voice
+
+
+async def open_mp3_stream(
+    text: str,
+    voice_id: str | None = None,
+    rate: float = 1.0,
+    pitch: int = 0,
+    lang: str | None = None,
+    first_chunk_timeout: float = FIRST_CHUNK_TIMEOUT_S,
+) -> tuple[AsyncIterator[bytes], str]:
+    """Open an edge-tts MP3 stream and wait up to `first_chunk_timeout`s for the first byte.
+
+    Returning the first chunk eagerly guarantees fast failure (never a 30s hang) and lets
+    FastAPI stream audio bytes to the browser as they arrive.
+    """
+    clean_text, actual_voice = resolve_voice(text, voice_id=voice_id, lang=lang)
 
     import edge_tts
 
@@ -220,11 +239,51 @@ async def synthesize_mp3(
         rate=_format_rate(rate),
         pitch=_format_pitch(pitch),
     )
-    buf = io.BytesIO()
-    async for chunk in communicate.stream():
-        if chunk.get("type") == "audio" and chunk.get("data"):
-            buf.write(chunk["data"])
-    audio = buf.getvalue()
-    if not audio:
+    raw_iter = communicate.stream().__aiter__()
+
+    async def _next_audio_chunk() -> bytes | None:
+        while True:
+            try:
+                chunk = await raw_iter.__anext__()
+            except StopAsyncIteration:
+                return None
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                return bytes(chunk["data"])
+
+    try:
+        first_chunk = await asyncio.wait_for(_next_audio_chunk(), timeout=first_chunk_timeout)
+    except asyncio.TimeoutError as exc:
+        raise RuntimeError(f"Neural TTS timed out after {first_chunk_timeout:.0f}s.") from exc
+
+    if not first_chunk:
         raise RuntimeError("No audio returned from neural TTS.")
-    return audio, actual_voice
+
+    async def _gen() -> AsyncIterator[bytes]:
+        yield first_chunk
+        while True:
+            try:
+                nxt = await asyncio.wait_for(_next_audio_chunk(), timeout=12.0)
+            except asyncio.TimeoutError:
+                break
+            if not nxt:
+                break
+            yield nxt
+
+    return _gen(), actual_voice
+
+
+async def synthesize_mp3(
+    text: str,
+    voice_id: str | None = None,
+    rate: float = 1.0,
+    pitch: int = 0,
+    lang: str | None = None,
+) -> tuple[bytes, str]:
+    """Synthesize spoken MP3 audio using edge-tts; returns (mp3_bytes, actual_voice_id)."""
+    stream, actual_voice = await open_mp3_stream(
+        text=text, voice_id=voice_id, rate=rate, pitch=pitch, lang=lang
+    )
+    buf = io.BytesIO()
+    async for chunk in stream:
+        buf.write(chunk)
+    return buf.getvalue(), actual_voice

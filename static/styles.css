@@ -292,6 +292,29 @@ code {
   text-align: center;
 }
 
+.guest-btn {
+  width: 100%;
+  padding: 11px 14px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
 .account-strip {
   display: flex;
   align-items: center;
@@ -359,6 +382,46 @@ code {
   border-radius: 11px;
   background: var(--accent-soft);
   color: var(--accent);
+  transition: background 220ms ease, color 220ms ease, transform 220ms ease;
+}
+
+/* Expressive MoodyAI faces */
+.face-thinking {
+  background: var(--warn-soft) !important;
+  color: var(--warn) !important;
+  animation: moodThink 1.6s infinite ease-in-out;
+}
+.face-sorrow {
+  background: rgba(114, 152, 212, 0.16) !important;
+  color: #6b95d6 !important;
+}
+.face-angry {
+  background: var(--danger-soft) !important;
+  color: var(--danger) !important;
+  animation: moodPulseAngry 0.45s ease;
+}
+.face-excited {
+  background: var(--ok-soft) !important;
+  color: var(--ok) !important;
+  animation: moodBounce 0.5s ease;
+}
+.face-calm {
+  background: rgba(167, 139, 250, 0.16) !important;
+  color: #9e84f3 !important;
+}
+
+@keyframes moodThink {
+  0%, 100% { transform: rotate(-4deg) scale(1); }
+  50% { transform: rotate(4deg) scale(1.06); }
+}
+@keyframes moodPulseAngry {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-2px) rotate(-3deg); }
+  75% { transform: translateX(2px) rotate(3deg); }
+}
+@keyframes moodBounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-3px) scale(1.08); }
 }
 
 .brand-text {
@@ -1022,6 +1085,13 @@ code {
 .chip-btn:hover {
   border-color: var(--accent);
   color: var(--text);
+}
+
+.chip-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .send-btn {

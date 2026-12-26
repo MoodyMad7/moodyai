@@ -30,7 +30,7 @@ load_dotenv(ENV_FILE, override=False)
 MOOD_PRESETS: dict[str, dict[str, str]] = {
     "warm": {
         "id": "warm",
-        "label": "Warm & Friendly",
+        "label": "Warm & Friendly Mood",
         "tagline": "Thoughtful, natural, and genuinely helpful",
         "instructions": (
             "Speak warmly, clearly, and like a kind, perceptive friend who also happens to be "
@@ -41,7 +41,7 @@ MOOD_PRESETS: dict[str, dict[str, str]] = {
     },
     "thinker": {
         "id": "thinker",
-        "label": "Deep Thinker",
+        "label": "Deep Thinker Mood",
         "tagline": "Rigorous, structured, first-principles reasoning",
         "instructions": (
             "Think carefully through problems from first principles. Lay out trade-offs, edge "
@@ -51,7 +51,7 @@ MOOD_PRESETS: dict[str, dict[str, str]] = {
     },
     "creative": {
         "id": "creative",
-        "label": "Creative Spark",
+        "label": "Creative Spark Mood",
         "tagline": "Imaginative brainstorming, writing, and visual flair",
         "instructions": (
             "Be vivid, playful, and original. Offer unexpected angles, evocative phrasing, and "
@@ -61,7 +61,7 @@ MOOD_PRESETS: dict[str, dict[str, str]] = {
     },
     "calm": {
         "id": "calm",
-        "label": "Calm Focus",
+        "label": "Calm Focus Mood",
         "tagline": "Quiet clarity for planning, notes, and deep work",
         "instructions": (
             "Maintain a steady, reassuring, clutter-free tone. Help the user organize ideas, "
@@ -70,7 +70,7 @@ MOOD_PRESETS: dict[str, dict[str, str]] = {
     },
     "crisp": {
         "id": "crisp",
-        "label": "Direct & Crisp",
+        "label": "Direct & Crisp Mood",
         "tagline": "Fast, concise answers with zero fluff",
         "instructions": (
             "Be concise, accurate, and straight to the point—still polite and human, just "
@@ -93,10 +93,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "openrouter_model": os.getenv("OPENROUTER_MODEL", "openrouter/free"),
     "groq_model": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
     "higgsfield_video_model": os.getenv("HIGGSFIELD_VIDEO_MODEL", "bytedance/seedance-2.0/text-to-video"),
+    "fal_video_model": os.getenv("FAL_VIDEO_MODEL", "fal-ai/wan/v2.2-a14b/text-to-video"),
     "ollama_base_url": os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
     "ollama_model": os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b"),
     "temperature": 0.7,
-    "voice_id": "en-US-AvaMultilingualNeural",
+    "voice_id": "en-US-JennyNeural",
     "voice_rate": 1.0,
     "voice_pitch": 0,
     "speech_lang": "auto",
@@ -109,6 +110,7 @@ KEY_MAP = {
     "openrouter_api_key": "OPENROUTER_API_KEY",
     "groq_api_key": "GROQ_API_KEY",
     "higgsfield_api_key": "HIGGSFIELD_API_KEY",
+    "fal_key": "FAL_KEY",
 }
 
 
@@ -210,6 +212,7 @@ def get_public_settings() -> dict[str, Any]:
     openrouter_key = get_api_key("OPENROUTER_API_KEY")
     groq_key = get_api_key("GROQ_API_KEY")
     higgsfield_key = get_api_key("HIGGSFIELD_API_KEY")
+    fal_key = get_api_key("FAL_KEY")
     return {
         **settings,
         "has_openai_key": bool(openai_key),
@@ -218,12 +221,14 @@ def get_public_settings() -> dict[str, Any]:
         "has_openrouter_key": bool(openrouter_key),
         "has_groq_key": bool(groq_key),
         "has_higgsfield_key": bool(higgsfield_key),
+        "has_fal_key": bool(fal_key),
         "openai_key_preview": mask_key(openai_key),
         "anthropic_key_preview": mask_key(anthropic_key),
         "gemini_key_preview": mask_key(gemini_key),
         "openrouter_key_preview": mask_key(openrouter_key),
         "groq_key_preview": mask_key(groq_key),
         "higgsfield_key_preview": mask_key(higgsfield_key),
+        "fal_key_preview": mask_key(fal_key),
         "mood_presets": list(MOOD_PRESETS.values()),
         "notes_dir": str(NOTES_DIR),
         "generated_dir": str(GENERATED_DIR),
