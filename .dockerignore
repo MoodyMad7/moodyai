@@ -1,0 +1,12 @@
+.env
+.venv/
+tools/
+data/
+notes/
+uploads/
+generated_images/
+generated_videos/
+__pycache__/
+*.pyc
+*.zip
+.git/
